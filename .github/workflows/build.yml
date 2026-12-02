@@ -59,7 +59,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Kalk.BudikC8 1.0.${{ github.run_number }}
+          name: Kalk.Bud.C8 1.0.${{ github.run_number }}
           prerelease: false
           make_latest: true
           body: |

@@ -149,7 +149,7 @@ fun CalcScreen() {
         AlertDialog(
             onDismissRequest = { showAbout = false },
             confirmButton = { TextButton(onClick = { showAbout = false }) { Text("OK") } },
-            title = { Text("Kalk.BudikC8") },
+            title = { Text("Kalk.Bud.C8") },
             text = {
                 Text(
                     tr("Kalkulačka, budík, hodiny a stopky v jednej aplikácii.", "Calculator, alarm, clock and stopwatch in one app.") +
