@@ -1,4 +1,4 @@
-# KalkulačBudikC8
+# KalkBudC8
 
 Kalkulačka, budík, hodiny a stopky v jednej Android aplikácii (Kotlin + Jetpack Compose). Aplikácia je dvojjazyčná, prepína sa vlajkami SK / EN.
 
