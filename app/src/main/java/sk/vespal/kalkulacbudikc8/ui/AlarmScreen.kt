@@ -176,7 +176,7 @@ fun AlarmScreen() {
                     },
                     onEditTime = { timeDialogFor = a },
                     onDays = { d ->
-                        val u = a.copy(days = d, enabled = true)
+                        val u = a.copy(days = d)
                         AlarmStore.update(ctx, u)
                     },
                     onTone = {
@@ -207,6 +207,7 @@ fun AlarmScreen() {
                         AlarmStore.update(ctx, a.copy(snooze = nextSnooze))
                     },
                     onLabel = { labelDialogFor = a },
+                    onCancelSnooze = { AlarmStore.cancelSnooze(ctx, a.id) },
                     onDelete = {
                         AlarmStore.delete(ctx, a.id)
                         expandedId = null
@@ -332,6 +333,7 @@ private fun AlarmCard(
     onVibrate: (Boolean) -> Unit,
     onSnooze: () -> Unit,
     onLabel: () -> Unit,
+    onCancelSnooze: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -371,6 +373,33 @@ private fun AlarmCard(
                 }
             }
             KbSwitch(checked = a.enabled, onChange = onEnabled)
+        }
+
+        if (a.snoozeUntil > System.currentTimeMillis()) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(C.AccentSoft)
+                    .padding(start = 12.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.Snooze, contentDescription = null, tint = C.AccentDark, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                val t = java.util.Calendar.getInstance().apply { timeInMillis = a.snoozeUntil }
+                Text(
+                    tr("Odložený do ", "Snoozed until ") +
+                        "${t.get(java.util.Calendar.HOUR_OF_DAY)}:${t.get(java.util.Calendar.MINUTE).toString().padStart(2, '0')}",
+                    fontSize = 14.sp,
+                    color = C.AccentDark,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onCancelSnooze) {
+                    Text(tr("Zrušiť", "Cancel"), color = C.AccentDark, fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
 
         if (expanded) {

@@ -12,7 +12,18 @@ class AlarmReceiver : BroadcastReceiver() {
             AlarmScheduler.ACTION_FIRE -> {
                 if (id < 0) return
                 AlarmStore.load(ctx)
-                if (!intent.getBooleanExtra(AlarmScheduler.EXTRA_SNOOZED, false)) {
+                if (intent.getBooleanExtra(AlarmScheduler.EXTRA_SNOOZED, false)) {
+                    val a = AlarmStore.get(id)
+                    // Odloženie, ktoré medzitým zrušil používateľ, nesmie zazvoniť.
+                    if (a == null || a.snoozeUntil == 0L) return
+                    AlarmStore.setSnooze(ctx, id, 0L)
+                } else {
+                    val a = AlarmStore.get(id)
+                    // Vypnutý alebo zmazaný budík nesmie zazvoniť, ani keby v systéme ostal starý záznam.
+                    if (a == null || !a.enabled) {
+                        AlarmScheduler.cancel(ctx, id)
+                        return
+                    }
                     AlarmStore.afterFired(ctx, id)
                 }
                 AlarmService.start(ctx, id)

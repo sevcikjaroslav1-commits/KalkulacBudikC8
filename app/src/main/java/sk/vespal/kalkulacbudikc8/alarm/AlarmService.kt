@@ -57,7 +57,16 @@ class AlarmService : Service() {
         }
     }
 
-    private val timeout = Runnable { stopRinging(snooze = true) }
+    // Ak budík nikto nevypne: najviac 2× sa sám odloží, potom stíchne (žiadne nekonečné zvonenie).
+    private val timeout = Runnable {
+        val n = autoSnoozes[currentId] ?: 0
+        if (n < 2) {
+            autoSnoozes[currentId] = n + 1
+            stopRinging(snooze = true, auto = true)
+        } else {
+            stopRinging(snooze = false)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -98,15 +107,18 @@ class AlarmService : Service() {
         acquireWakeLock()
         startSound(alarm)
         if (alarm?.vibrate != false) startVibration()
-        // Ak budík nikto nevypne, po 10 minútach sa sám odloží.
-        handler.postDelayed(timeout, 10 * 60_000L)
+        // Ak budík nikto nevypne, po 5 minútach sa sám odloží (najviac 2×).
+        handler.postDelayed(timeout, 5 * 60_000L)
         return START_NOT_STICKY
     }
 
-    fun stopRinging(snooze: Boolean) {
+    fun stopRinging(snooze: Boolean, auto: Boolean = false) {
+        if (!auto) autoSnoozes.remove(currentId)
         if (snooze && currentId >= 0) {
             val minutes = AlarmStore.get(currentId)?.snooze ?: ringingSnooze
             AlarmScheduler.snooze(this, currentId, minutes)
+        } else if (currentId >= 0) {
+            AlarmStore.cancelSnooze(this, currentId)
         }
         handler.removeCallbacksAndMessages(null)
         stopSound()
@@ -270,6 +282,7 @@ class AlarmService : Service() {
             private set
 
         private var instance: AlarmService? = null
+        private val autoSnoozes = mutableMapOf<Int, Int>()
 
         fun createChannel(ctx: Context) {
             val nm = ctx.getSystemService(NotificationManager::class.java)

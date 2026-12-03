@@ -27,13 +27,15 @@ data class Alarm(
     val vibrate: Boolean = true,
     val tone: String? = null,
     val snooze: Int = 5,
+    /** Kedy zazvoní odložený budík (0 = nie je odložený). */
+    val snoozeUntil: Long = 0L,
 ) {
     fun hasDay(dayIndex: Int) = days and (1 shl dayIndex) != 0
 
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("h", hour).put("m", minute).put("d", days)
         .put("l", label).put("e", enabled).put("v", vibrate)
-        .put("t", tone ?: "").put("s", snooze)
+        .put("t", tone ?: "").put("s", snooze).put("su", snoozeUntil)
 
     companion object {
         fun fromJson(o: JSONObject) = Alarm(
@@ -46,6 +48,7 @@ data class Alarm(
             vibrate = o.optBoolean("v", true),
             tone = o.optString("t", "").ifEmpty { null },
             snooze = o.optInt("s", 5),
+            snoozeUntil = o.optLong("su", 0L),
         )
 
         /** Pondelok = 0 … nedeľa = 6. */
@@ -115,10 +118,26 @@ object AlarmStore {
     }
 
     fun update(ctx: Context, a: Alarm) {
-        alarms = sorted(alarms.map { if (it.id == a.id) a else it })
+        // Každá zmena budíka (aj vypnutie) zruší aj prípadné odloženie.
+        val u = a.copy(snoozeUntil = 0L)
+        alarms = sorted(alarms.map { if (it.id == u.id) u else it })
         save(ctx)
-        AlarmScheduler.cancelSnooze(ctx, a.id)
-        if (a.enabled) AlarmScheduler.schedule(ctx, a) else AlarmScheduler.cancel(ctx, a.id)
+        AlarmScheduler.cancelSnooze(ctx, u.id)
+        if (u.enabled) AlarmScheduler.schedule(ctx, u) else AlarmScheduler.cancel(ctx, u.id)
+    }
+
+    /** Zapamätá si odloženie, aby sa dalo zobraziť a zrušiť. */
+    fun setSnooze(ctx: Context, id: Int, until: Long) {
+        load(ctx)
+        if (get(id) == null) return
+        alarms = alarms.map { if (it.id == id) it.copy(snoozeUntil = until) else it }
+        save(ctx)
+    }
+
+    /** Zruší odložený budík (tlačidlo „Zrušiť odloženie“ alebo Vypnúť). */
+    fun cancelSnooze(ctx: Context, id: Int) {
+        AlarmScheduler.cancelSnooze(ctx, id)
+        setSnooze(ctx, id, 0L)
     }
 
     fun delete(ctx: Context, id: Int) {
@@ -141,8 +160,11 @@ object AlarmStore {
     }
 
     /** Najbližší zapnutý budík (čas v ms) alebo null. */
-    fun nextEnabled(now: Long = System.currentTimeMillis()): Long? =
-        alarms.filter { it.enabled }.minOfOrNull { nextTrigger(it, now) }
+    fun nextEnabled(now: Long = System.currentTimeMillis()): Long? {
+        val regular = alarms.filter { it.enabled }.map { nextTrigger(it, now) }
+        val snoozes = alarms.map { it.snoozeUntil }.filter { it > now }
+        return (regular + snoozes).minOrNull()
+    }
 }
 
 /** Plánovanie cez AlarmManager.setAlarmClock – zobudí telefón presne aj v režime Doze. */
@@ -199,15 +221,36 @@ object AlarmScheduler {
     }
 
     fun snooze(ctx: Context, id: Int, minutes: Int) {
-        setAt(ctx, System.currentTimeMillis() + minutes * 60_000L, id, snoozed = true)
+        val at = System.currentTimeMillis() + minutes * 60_000L
+        setAt(ctx, at, id, snoozed = true)
+        AlarmStore.setSnooze(ctx, id, at)
     }
 
     fun cancelSnooze(ctx: Context, id: Int) {
         am(ctx).cancel(firePi(ctx, id, snoozed = true))
     }
 
+    /**
+     * Naplánuje zapnuté budíky a zruší všetko ostatné v systéme – aj „zabudnuté“ budíky
+     * po zmazaných alebo vypnutých budíkoch a staré odloženia.
+     */
     fun scheduleAll(ctx: Context) {
         AlarmStore.load(ctx)
-        AlarmStore.alarms.forEach { if (it.enabled) schedule(ctx, it) else cancel(ctx, it.id) }
+        val now = System.currentTimeMillis()
+        val maxId = (AlarmStore.alarms.maxOfOrNull { it.id } ?: 0) + 50
+        for (id in 1..maxId) {
+            val a = AlarmStore.get(id)
+            if (a == null) {
+                cancel(ctx, id)
+                cancelSnooze(ctx, id)
+                continue
+            }
+            if (a.enabled) schedule(ctx, a) else cancel(ctx, id)
+            if (a.snoozeUntil > now) setAt(ctx, a.snoozeUntil, id, snoozed = true)
+            else {
+                cancelSnooze(ctx, id)
+                if (a.snoozeUntil != 0L) AlarmStore.setSnooze(ctx, id, 0L)
+            }
+        }
     }
 }
